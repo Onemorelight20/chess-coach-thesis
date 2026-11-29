@@ -1,0 +1,7 @@
+*
+!app.py
+!src
+!data/puzzles.parquet
+!requirements-deploy.txt
+!sample_test.pgn
+**/__pycache__

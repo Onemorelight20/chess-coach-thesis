@@ -127,13 +127,16 @@ class EngineAnalyzer:
 
         return hanging, pins, king_danger, center_control, wm - bm
 
-    def analyze_game(self, game: chess.pgn.Game) -> list:
+    def analyze_game(self, game: chess.pgn.Game, on_move=None) -> list:
         """
         Analyze a full game move-by-move with MultiPV; one dict per played move.
 
         Candidates are ranked in the position *before* each move, giving centipawn
         loss vs the best move, the rank of the move played, and whether the
         position was critical (top-two gap >= 100 cp).
+
+        on_move -- optional callable, given the ply just analysed (1-based); the app
+                   uses it for its progress bar. It has no effect on the analysis.
         """
         if self.nodes is not None:
             # A node-limited search is deterministic only from the same hash state:
@@ -206,6 +209,8 @@ class EngineAnalyzer:
                 "clock": move_node.clock(),
                 "ply": ply,
             })
+            if on_move is not None:
+                on_move(ply)
 
         return results
 

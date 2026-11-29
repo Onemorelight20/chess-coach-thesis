@@ -1,0 +1,14 @@
+streamlit==1.54.0
+chess==1.11.2
+xgboost-cpu==3.2.0
+scikit-learn==1.8.0
+pandas==2.3.3
+numpy==2.4.2
+scipy==1.17.1
+shap==0.50.0
+matplotlib==3.11.0
+altair==6.0.0
+joblib==1.5.3
+requests==2.32.5
+tqdm==4.67.3
+pyarrow==23.0.1
