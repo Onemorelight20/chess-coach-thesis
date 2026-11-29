@@ -92,7 +92,7 @@ class ELOModel:
         self.model = xgb.XGBRegressor(n_estimators=60, max_depth=3, random_state=42)
         self.model.fit(X, y)
 
-    def predict_and_explain(self, features: dict, k: int = 3) -> dict:
+    def predict_and_explain(self, features: dict, k: int = 3, on_stage=None) -> dict:
         """
         Predict Elo and name the training category.
 
@@ -107,11 +107,16 @@ class ELOModel:
         USABLE reference the method falls back to the raw rule and says so in
         `weakness_rule` -- a missing file and a file that no longer matches the
         model's features are handled the same way.
+
+        on_stage -- optional callable, called with "shap" once the Elo is predicted
+                    and before SHAP runs; the app uses it for its progress bar.
         """
         row = {f: features.get(f, np.nan) for f in self.feature_names}
         x_input = pd.DataFrame([row], columns=self.feature_names)
 
         predicted_elo = int(round(float(self.model.predict(x_input)[0])))
+        if on_stage is not None:
+            on_stage("shap")
 
         shap_values = self.explainer.shap_values(x_input)[0]
         shap_dict = dict(zip(self.feature_names, [float(v) for v in shap_values]))

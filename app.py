@@ -1,6 +1,7 @@
 import io
 import os
 import sys
+import time
 from collections import Counter
 
 import altair as alt
@@ -38,8 +39,17 @@ def _load_chesscom_recalibration(pool: str):
     return joblib.load(path)
 
 st.set_page_config(page_title="AI Chess coach", page_icon="♟️", layout="wide")
+# Streamlit's default top padding is 6rem. At 3rem the title text still starts about
+# 1.3rem below the 3.75rem header bar: this style element's row gap and the title's
+# own padding add to it.
+st.markdown("<style>.stMainBlockContainer.block-container{padding-top:3rem;}</style>",
+            unsafe_allow_html=True)
 
 POOLS = ["bullet", "blitz", "rapid", "classical"]
+# Display-only labels with a typical clock per side; the pool names themselves are
+# what gets passed on. These values fall in the same pool on Lichess and Chess.com.
+POOL_LABELS = {"bullet": "Bullet (1–2 min)", "blitz": "Blitz (3–5 min)",
+               "rapid": "Rapid (10–15 min)", "classical": "Classical (30+ min)"}
 
 st.title("AI Chess coach")
 st.markdown("""
@@ -99,6 +109,21 @@ def analyze_and_render(games_with_color, target, pool, key, platform=None):
         return
 
     with st.status(f"Analysing {n_games} game(s)...", expanded=True) as status:
+        # Progress display only. Every update is a WebSocket message, so they are
+        # throttled to at most four a second; the elapsed time ticks with them.
+        bar = st.progress(0.0)
+        t0, last_update = time.monotonic(), [0.0]
+
+        def elapsed():
+            s = int(time.monotonic() - t0)
+            return f"{s // 60}:{s % 60:02d}"
+
+        def show(frac, text, force=False):
+            now = time.monotonic()
+            if force or now - last_update[0] >= 0.25:
+                last_update[0] = now
+                bar.progress(min(frac, 1.0), text=f"{text} · {elapsed()} elapsed")
+
         try:
             # Fixed node budget instead of the 0.05 s training limit: the same games
             # now give the same features and Elo on every run. 60 000 nodes is the
@@ -110,21 +135,28 @@ def analyze_and_render(games_with_color, target, pool, key, platform=None):
             # the script on every interaction, so retries pile them up.
             try:
                 feats_list = []
-                progress = st.empty()  # one line, updated in place
+                plies = [sum(1 for _ in g.mainline_moves()) for g, _ in games_with_color]
+                total, done = max(1, sum(plies)), 0  # the engine pass fills 95% of the bar
                 for i, (g, color) in enumerate(games_with_color, 1):
-                    progress.write(
-                        f"\U0001f7e2 Game {i}/{n_games}: Stockfish + feature extraction...")
+                    def on_move(ply, i=i, base=done, force=False):
+                        show(0.95 * (base + ply) / total,
+                             f"Analysing game {i} of {n_games} · move {ply} of {plies[i - 1]}",
+                             force)
+
+                    on_move(0, force=True)
                     inc = parse_increment(g.headers.get("TimeControl", "-"))
-                    results = analyzer.analyze_game(g)
+                    results = analyzer.analyze_game(g, on_move=on_move)
                     feats_list.append(
                         FeatureExtractor(target_player_color=color).extract(results, increment=inc))
+                    done += plies[i - 1]
             finally:
                 analyzer.close()
 
-            progress.write("\U0001f7e2 Aggregating (mean) + predicting Elo + SHAP...")
+            show(0.96, "Predicting rating…", force=True)
             features = aggregate_features(feats_list, method="mean")
             model = ELOModel(pool=pool)
-            prediction_data = model.predict_and_explain(features)
+            prediction_data = model.predict_and_explain(
+                features, on_stage=lambda _: show(0.98, "Explaining with SHAP…", force=True))
             raw_elo = prediction_data["predicted_elo"]  # always Lichess-scale
 
             # Puzzle matching below keeps the RAW Lichess-scale number on purpose.
@@ -136,12 +168,13 @@ def analyze_and_render(games_with_color, target, pool, key, platform=None):
                     display_elo = int(round(float(recal["model"].predict(x)[0])))
                     recal_info = recal
 
-            progress.write("\U0001f7e2 Generating adaptive recommendation...")
+            show(0.99, "Selecting puzzles…", force=True)
             plan = RecommenderEngine().get_plan(
                 predicted_elo=raw_elo,
                 weaknesses=prediction_data["weaknesses"],
             )
-            status.update(label="Pipeline complete!", state="complete", expanded=False)
+            status.update(label=f"Pipeline complete! ({elapsed()})", state="complete",
+                          expanded=False)
         except Exception as e:  # noqa: BLE001
             status.update(label="Error in pipeline", state="error")
             st.error(f"Analysis failed: {e}")
@@ -235,12 +268,14 @@ def analyze_and_render(games_with_color, target, pool, key, platform=None):
 def render_fetch_tab():
     st.caption("Pull a player's recent games straight from Lichess or Chess.com — no copy-paste needed.")
     c1, c2 = st.columns([1, 2])
-    platform = c1.radio("Platform", ["Lichess", "Chess.com"], horizontal=True, key="fetch_platform")
+    platform = c1.radio("Platform", ["Lichess", "Chess.com"], index=1, horizontal=True,
+                        key="fetch_platform")
     username = c2.text_input("Username", key="fetch_username",
                              placeholder="e.g. DrNykterstein").strip()
 
     pool_options = LICHESS_POOLS if platform == "Lichess" else CHESSCOM_POOLS
-    fmt = st.selectbox("Time format", pool_options, key="fetch_pool")
+    fmt = st.selectbox("Time format", pool_options, key="fetch_pool",
+                       format_func=lambda p: POOL_LABELS.get(p, p))
     if platform == "Chess.com":
         st.caption("Chess.com has no *classical* pool, so only bullet/blitz/rapid are available here.")
 
