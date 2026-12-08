@@ -6,6 +6,9 @@ Explainable ML-метод, що оцінює рейтинг Elo шахіста �
 основі аналізу рушієм Stockfish, без нейромереж (Maia тощо) чи сторонніх моделей
 людської гри.
 
+**Онлайн-версія.** Застосунок розгорнуто на Hugging Face Spaces, він доступний за
+адресою https://bohdanboretskyi-chess-coach.hf.space/
+
 ```
 PGN → Stockfish (MultiPV) → вектор із 29 ознак → XGBoost (Elo) → SHAP, нормований
 за рівнем гравця → 3 напрями тренування → Streamlit (задачі Lichess)
@@ -812,3 +815,8 @@ streamlit run app.py
 
 Треновані моделі (`src/ml/models/xgboost_elo_<pool>.json`) уже включені; для
 перетренування на нових даних — див. таблицю відтворення результатів вище.
+
+Без встановлення застосунок можна відкрити за адресою
+https://bohdanboretskyi-chess-coach.hf.space/. Space збирається з `Dockerfile`
+(Stockfish 18, залежності з `requirements-deploy.txt`) і оновлюється командою
+`deploy/upload_space.sh bohdanboretskyi/chess-coach`.
